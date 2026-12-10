@@ -1,0 +1,22 @@
+[package]
+name = "rex-attach"
+version = "0.1.0"
+edition = "2024"
+description = "A tiny tmux-like terminal client for Rex: attach, switch sessions and tabs, detach"
+license = "MIT"
+repository = "https://github.com/avarant/rex-attach"
+publish = false
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+futures-util = { version = "0.3", features = ["sink"] }
+libc = "0.2"
+rexrs = { git = "https://github.com/a10y/rexrs", rev = "780be3f9f0455c758273e57199af30bdaa145cf1", default-features = false, features = ["tokio"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "net", "time", "macros", "sync", "io-util", "io-std", "signal"] }
+tokio-tungstenite = "0.30"
+
+[profile.release]
+strip = true
+lto = true
