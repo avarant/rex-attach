@@ -8,6 +8,7 @@ mod control;
 mod data;
 mod keys;
 mod picker;
+mod server;
 mod tty;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -15,6 +16,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use control::Control;
+use server::Server;
 
 
 /// The focused pane of a session's active tab.
@@ -27,6 +29,14 @@ struct Target {
     windows: Vec<String>,
 }
 
+const USAGE: &str = "usage: rex-attach [-S SERVER] [SESSION]
+
+SERVER is this machine's Rex server by default (or $REX_SERVER). Another one on your tailnet:
+a Tailscale device name (rex-mac), a full name, or https://host.
+
+Prefix Ctrl-b, then: d detach, s sessions, w tabs, n/p next/previous tab, c new tab,
+Ctrl-b send Ctrl-b";
+
 enum Outcome {
     Detach,
     Switch(picker::Choice),
@@ -36,12 +46,24 @@ enum Outcome {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    let want = std::env::args().nth(1);
-    if matches!(want.as_deref(), Some("-h" | "--help")) {
-        println!("usage: rex-attach [session]\n\nPrefix Ctrl-b, then: d detach, s sessions, w tabs, n/p next/previous tab, c new tab, Ctrl-b send Ctrl-b");
-        return;
+    let mut args = std::env::args().skip(1);
+    let (mut server, mut want) = (None, None);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                return;
+            }
+            "-S" | "--server" => server = args.next(),
+            _ if arg.starts_with("--server=") => server = Some(arg["--server=".len()..].to_owned()),
+            _ if arg.starts_with('-') => {
+                eprintln!("rex-attach: unknown option {arg}\n\n{USAGE}");
+                std::process::exit(2);
+            }
+            _ => want = Some(arg),
+        }
     }
-    let result = run(want).await;
+    let result = run(server, want).await;
     tty::restore();
     match result {
         Ok(message) => println!("{message}"),
@@ -52,9 +74,10 @@ async fn main() {
     }
 }
 
-async fn run(want: Option<String>) -> Result<String> {
-    let endpoint = control::endpoint()?;
-    let ctl = Control::connect(endpoint.clone()).await?;
+async fn run(server: Option<String>, want: Option<String>) -> Result<String> {
+    let server = Server::resolve(server.as_deref())?;
+    let ctl = Control::connect(&server).await?;
+    let on = server.label().map(|host| format!(" on {host}")).unwrap_or_default();
     let mut session = match want {
         Some(name) => resolve_session(&ctl, &name).await?,
         None => first_session(&ctl).await?,
@@ -67,8 +90,8 @@ async fn run(want: Option<String>) -> Result<String> {
 
     loop {
         let target = target(&ctl, &session).await?;
-        match attach(&ctl, &endpoint, &target, &mut keys, &mut winch).await? {
-            Outcome::Detach => return Ok(format!("[detached (from session {})]", target.session_label)),
+        match attach(&ctl, &server, &target, &mut keys, &mut winch).await? {
+            Outcome::Detach => return Ok(format!("[detached (from session {}{on})]", target.session_label)),
             Outcome::Switch(choice) => {
                 if let Some(window_id) = &choice.window_id {
                     ctl.call("session.focus_window", json!({"session_id": choice.session_id, "window_id": window_id})).await?;
@@ -92,13 +115,13 @@ async fn run(want: Option<String>) -> Result<String> {
 /// Shows one pane until the user detaches, switches, or the pane goes away.
 async fn attach(
     ctl: &Control,
-    endpoint: &rexrs::Endpoint,
+    server: &Server,
     target: &Target,
     keys: &mut mpsc::Receiver<Vec<u8>>,
     winch: &mut tokio::signal::unix::Signal,
 ) -> Result<Outcome> {
     claim_and_resize(ctl, target).await?;
-    let stream = tokio::spawn(data::stream(ctl.clone(), endpoint.clone(), target.session_id.clone(), target.block_id.clone()));
+    let stream = tokio::spawn(data::stream(ctl.clone(), server.clone(), target.session_id.clone(), target.block_id.clone()));
     let _abort = AbortOnDrop(stream.abort_handle());
     let mut stream = stream;
     let mut typed = Utf8Buffer::default();

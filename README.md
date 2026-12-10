@@ -28,15 +28,30 @@ Or build it from source with Rust 1.85+:
 cargo install --locked --git https://github.com/avarant/rex-attach
 ```
 
-You need a Rex server running on the same machine (`rex server status`). rex-attach finds it
-at `$REX_SERVER`, or at `$XDG_RUNTIME_DIR/rex/server.sock`.
+rex-attach connects to this machine's Rex server (`$XDG_RUNTIME_DIR/rex/server.sock`), or to
+`$REX_SERVER`, or to any Rex server on your tailnet with `-S` (see below).
 
 ## Use
 
 ```sh
 rex-attach            # attach to your first session
 rex-attach work       # attach to the session labelled "work" (or by ID)
+rex-attach -S studio  # a Rex server on another device of your tailnet
 ```
+
+### Other devices (Tailscale)
+
+A Rex server with Tailscale turned on (`rex server tailscale on`) serves its sessions at
+`https://<device>.<tailnet>.ts.net`. Give `-S` the device name, the full name, or the URL:
+
+```sh
+rex-attach -S studio work
+rex-attach -S https://studio.tail1234.ts.net
+```
+
+A bare device name gets your tailnet's domain from `tailscale status`. Tailscale decides who
+may connect, so there is nothing to sign in to. The server must speak Rex API revision 7 or
+later (Rex from late October 2026 on).
 
 Then, like tmux, press **Ctrl-b** followed by:
 
@@ -61,7 +76,8 @@ Tip: `alias ra=rex-attach`.
 - **The pane takes your terminal's size** while you're attached, as in tmux. Other clients
   watching the same tab (the Mac app, the iPhone) see it reflow.
 - **Splits** made in another client show their focused pane only.
-- **Local server only** for now: no Tailscale or SSH hosts.
+- **SSH hosts** and the labels from `rex hosts` aren't supported; use `-S` with a tailnet name.
+- **Keys travel over the network** to a remote server, so typing has that round trip.
 - If you attach while a full-screen program (vim, less) is open, the shell output from before
   it is missing once you quit it.
 

@@ -3,7 +3,10 @@
 //! (which this client doesn't use) don't pile up.
 
 use anyhow::{Result, anyhow};
-use rexrs::{AsyncRexClient, Endpoint};
+use rexrs::AsyncRexClient;
+use rexrs::transport::TokioTransport;
+
+use crate::server::Server;
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
@@ -14,17 +17,15 @@ pub struct Control {
     tx: mpsc::Sender<Request>,
 }
 
-pub fn endpoint() -> Result<Endpoint> {
-    if let Ok(address) = std::env::var("REX_SERVER") {
-        return Ok(Endpoint::parse(&address)?);
-    }
-    let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| format!("/run/user/{}", unsafe { libc::getuid() }));
-    Ok(Endpoint::unix(format!("{runtime}/rex/server.sock")))
-}
-
 impl Control {
-    pub async fn connect(endpoint: Endpoint) -> Result<Self> {
-        let mut client = AsyncRexClient::builder().name("rex-attach").endpoint(endpoint).connect().await?;
+    pub async fn connect(server: &Server) -> Result<Self> {
+        let (stream, url) = server.connect("/api/control").await?;
+        let transport = TokioTransport::handshake(stream, &url).await.map_err(|e| anyhow!("{server}: {e}"))?;
+        let mut client = AsyncRexClient::builder()
+            .name("rex-attach")
+            .connect_with(transport)
+            .await
+            .map_err(|e| anyhow!("{server}: {e}"))?;
         let (tx, mut rx) = mpsc::channel::<Request>(64);
         tokio::spawn(async move {
             loop {

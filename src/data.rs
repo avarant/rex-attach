@@ -8,12 +8,11 @@
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use futures_util::{SinkExt, StreamExt};
-use rexrs::Endpoint;
 use serde_json::json;
-use tokio::net::UnixStream;
-use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
+use tokio_tungstenite::tungstenite::Message;
 
 use crate::control::Control;
+use crate::server::Server;
 use crate::tty;
 
 const PROTOCOL: &str = "rex.data.terminal.v1";
@@ -21,17 +20,13 @@ const SNAPSHOT_MAGIC: &[u8] = b"GHOSTSNP\x01\x00";
 const FINISH_TAG: u16 = 6;
 
 /// Streams the pane to stdout until it ends (Ok) or the connection fails (Err).
-pub async fn stream(ctl: Control, endpoint: Endpoint, session_id: String, block_id: String) -> Result<()> {
+pub async fn stream(ctl: Control, server: Server, session_id: String, block_id: String) -> Result<()> {
     let ticket = ctl
         .call("data.connect", json!({"session_id": session_id, "block_id": block_id, "data_ref_id": "terminal", "subprotocol": PROTOCOL}))
         .await?;
     let ticket = URL_SAFE_NO_PAD.decode(ticket["ticket"].as_str().context("no ticket")?)?;
 
-    let Endpoint::Unix(path) = &endpoint else { bail!("only local Unix-socket servers for now") };
-    let socket = UnixStream::connect(path).await?;
-    let mut request = endpoint.ws_url("/api/data").into_client_request()?;
-    request.headers_mut().insert("Sec-WebSocket-Protocol", HeaderValue::from_static(PROTOCOL));
-    let (mut ws, _) = tokio_tungstenite::client_async(request, socket).await?;
+    let mut ws = server.websocket("/api/data", PROTOCOL).await?;
 
     let mut hello = vec![0x01];
     hello.extend(ticket);

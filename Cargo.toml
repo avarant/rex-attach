@@ -1,6 +1,6 @@
 [package]
 name = "rex-attach"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "A tiny tmux-like terminal client for Rex: attach, switch sessions and tabs, detach"
 license = "MIT"
@@ -16,6 +16,8 @@ rexrs = { git = "https://github.com/a10y/rexrs", rev = "780be3f9f0455c758273e571
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "net", "time", "macros", "sync", "io-util", "io-std", "signal"] }
 tokio-tungstenite = "0.30"
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
+webpki-roots = "1"
 
 [profile.release]
 strip = true
