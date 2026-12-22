@@ -84,7 +84,8 @@ async fn redraw(ctl: &Control, session_id: &str, block_id: &str) -> Result<()> {
             }}),
         )
         .await?;
-    let mut out = b"\x1b[?1049l\x1b[0m\x1b[H\x1b[2J\x1b[3J".to_vec();
+    let mut out = tty::RESET_MODES.to_vec();
+    out.extend_from_slice(b"\x1b[H\x1b[2J\x1b[3J");
     out.extend_from_slice(screen["content"].as_str().unwrap_or_default().as_bytes());
     tty::write(&out);
     Ok(())

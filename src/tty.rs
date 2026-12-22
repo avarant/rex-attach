@@ -30,12 +30,18 @@ impl Drop for RawMode {
     }
 }
 
+/// Turns off the modes a program in a pane may have turned on: the alternate screen, mouse
+/// reporting, bracketed paste, focus reports, kitty keyboard, application cursor and keypad keys.
+/// Sent before showing another pane too, or the old pane's modes would stay on for the new one.
+pub const RESET_MODES: &[u8] = b"\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?2004l\x1b[?1004l\x1b[<u\x1b[>4;0m\x1b[?1l\x1b>\x1b[?25h\x1b[0m";
+
 /// Puts the terminal back: leaves the alternate screen, turns off mouse reporting, bracketed
 /// paste, kitty keyboard and other modes a program in the pane may have turned on, shows the
 /// cursor, and restores cooked mode. Safe to call more than once.
 pub fn restore() {
     if let Some(term) = SAVED.lock().unwrap().take() {
-        write(b"\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1004l\x1b[<u\x1b[>4;0m\x1b[?1l\x1b>\x1b[?25h\x1b[0m\x1b[H\x1b[2J");
+        write(RESET_MODES);
+        write(b"\x1b[H\x1b[2J");
         unsafe {
             libc::tcsetattr(0, libc::TCSANOW, &term);
         }
