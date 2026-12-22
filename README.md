@@ -71,6 +71,21 @@ command: `rex ls`, `rex new`, `rex kill`.
 
 Tip: `alias ra=rex-attach`.
 
+## Scripting
+
+Other programs can list what's there and drive a running rex-attach (a
+[Konsole sidebar](https://github.com/avarant/konsole-rex-sidebar) uses both):
+
+- `rex-attach --tree` prints every session with its tabs and panes as JSON, named the way a
+  person would (a pane's title or folder).
+- Each running rex-attach listens on `$XDG_RUNTIME_DIR/rex-attach/<pid>.sock`, in a folder
+  only you can open. Send one JSON line, read one back:
+
+  ```
+  {"status":true}                      → {"server","session_id","window_id","block_id"}
+  {"switch":{"session_id":"…"}}        → {"ok":true}   (add "window_id" or "block_id")
+  ```
+
 ## Good to know
 
 - **The pane takes your terminal's size** while you're attached, as in tmux. Other clients

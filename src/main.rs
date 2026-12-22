@@ -8,7 +8,9 @@ mod control;
 mod data;
 mod keys;
 mod picker;
+mod remote;
 mod server;
+mod tree;
 mod tty;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -30,12 +32,16 @@ struct Target {
 }
 
 const USAGE: &str = "usage: rex-attach [-S SERVER] [SESSION]
+       rex-attach [-S SERVER] --tree
 
 SERVER is this machine's Rex server by default (or $REX_SERVER). Another one on your tailnet:
 a Tailscale device name (rex-mac), a full name, or https://host.
 
 Prefix Ctrl-b, then: d detach, s sessions, w tabs, n/p next/previous tab, c new tab,
-Ctrl-b send Ctrl-b";
+Ctrl-b send Ctrl-b
+
+--tree prints every session with its tabs and panes as JSON, for programs such as the
+Konsole Rex sidebar, and exits.";
 
 enum Outcome {
     Detach,
@@ -47,7 +53,7 @@ enum Outcome {
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let mut args = std::env::args().skip(1);
-    let (mut server, mut want) = (None, None);
+    let (mut server, mut want, mut tree) = (None, None, false);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-h" | "--help" => {
@@ -55,12 +61,22 @@ async fn main() {
                 return;
             }
             "-S" | "--server" => server = args.next(),
+            "--tree" => tree = true,
             _ if arg.starts_with("--server=") => server = Some(arg["--server=".len()..].to_owned()),
             _ if arg.starts_with('-') => {
                 eprintln!("rex-attach: unknown option {arg}\n\n{USAGE}");
                 std::process::exit(2);
             }
             _ => want = Some(arg),
+        }
+    }
+    if tree {
+        match tree::print(server.as_deref()).await {
+            Ok(()) => return,
+            Err(error) => {
+                eprintln!("rex-attach: {error:#}");
+                std::process::exit(1);
+            }
         }
     }
     let result = run(server, want).await;
@@ -83,6 +99,7 @@ async fn run(server: Option<String>, want: Option<String>) -> Result<String> {
         None => first_session(&ctl).await?,
     };
 
+    let mut remote = remote::start(server.label().unwrap_or("local").to_owned());
     let _raw = tty::RawMode::enter()?;
     let (keys_tx, mut keys) = mpsc::channel::<Vec<u8>>(64);
     tty::spawn_stdin(keys_tx);
@@ -90,7 +107,7 @@ async fn run(server: Option<String>, want: Option<String>) -> Result<String> {
 
     loop {
         let target = target(&ctl, &session).await?;
-        match attach(&ctl, &server, &target, &mut keys, &mut winch).await? {
+        match attach(&ctl, &server, &target, &mut keys, &mut winch, &mut remote).await? {
             Outcome::Detach => return Ok(format!("[detached (from session {}{on})]", target.session_label)),
             Outcome::Switch(choice) => {
                 if let Some(window_id) = &choice.window_id {
@@ -119,8 +136,14 @@ async fn attach(
     target: &Target,
     keys: &mut mpsc::Receiver<Vec<u8>>,
     winch: &mut tokio::signal::unix::Signal,
+    remote: &mut remote::Remote,
 ) -> Result<Outcome> {
     claim_and_resize(ctl, target).await?;
+    remote.set_shown(remote::Shown {
+        session_id: target.session_id.clone(),
+        window_id: target.window_id.clone(),
+        block_id: target.block_id.clone(),
+    });
     let stream = tokio::spawn(data::stream(ctl.clone(), server.clone(), target.session_id.clone(), target.block_id.clone()));
     let _abort = AbortOnDrop(stream.abort_handle());
     let mut stream = stream;
@@ -137,6 +160,30 @@ async fn attach(
                 };
             }
             _ = winch.recv() => claim_and_resize(ctl, target).await?,
+            // Another program (the Konsole sidebar) asked to show something else.
+            Some(switch) = remote.switches.recv() => {
+                // Ignore a session that doesn't exist (any more) rather than exit over it.
+                if switch.session_id != target.session_id
+                    && !list_sessions(ctl).await?.iter().any(|(id, _)| *id == switch.session_id)
+                {
+                    continue;
+                }
+                // Rex only lets a connection focus inside a session it is attached to.
+                if switch.session_id != target.session_id {
+                    ctl.call("session.attach", json!({"session_id": switch.session_id})).await?;
+                }
+                // A tab or pane that has since closed is not worth exiting over: show what's there.
+                if let Some(block_id) = &switch.block_id {
+                    let _ = ctl.call("session.focus_block", json!({"session_id": switch.session_id, "block_id": block_id})).await;
+                } else if let Some(window_id) = &switch.window_id {
+                    let _ = ctl.call("session.focus_window", json!({"session_id": switch.session_id, "window_id": window_id})).await;
+                }
+                return Ok(if switch.session_id == target.session_id {
+                    Outcome::Reload
+                } else {
+                    Outcome::Switch(picker::Choice { session_id: switch.session_id, window_id: None })
+                });
+            }
             bytes = keys.recv() => {
                 let Some(bytes) = bytes else { return Ok(Outcome::Detach) };
                 let mut send = Vec::new();
