@@ -1,4 +1,4 @@
-//! A control socket for other programs on this machine, such as the Konsole Rex sidebar. It lets
+//! A control socket for other programs on this machine, such as a sidebar. It lets
 //! them ask what this rex-attach shows, and tell it to show another session, tab or pane.
 //!
 //! The socket is $XDG_RUNTIME_DIR/rex-attach/<pid>.sock, in a directory only this account can

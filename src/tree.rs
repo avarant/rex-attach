@@ -1,5 +1,5 @@
 //! `rex-attach --tree`: every session with its tabs and panes, as one line of JSON, for programs
-//! such as the Konsole Rex sidebar. It only reads: it attaches this short-lived connection to each
+//! such as a sidebar. It only reads: it attaches this short-lived connection to each
 //! session to see it, as the pickers do, and never takes or resizes a pane.
 //!
 //! {"sessions": [{"id", "label", "tabs": [{"id", "name", "active", "panes": [{"id", "name", "focused"}]}]}]}
@@ -55,7 +55,7 @@ pub async fn pane_name(ctl: &Control, session_id: &str, block: &Value) -> String
     let title = call("com.superlogical.terminal.title").await.ok();
     let title = title.as_ref().and_then(|t| t["title"].as_str()).unwrap_or("").trim().to_owned();
     if !title.is_empty() {
-        // Shells title themselves user@host:dir; the sidebar already says which machine.
+        // Shells title themselves user@host:dir; the server is already known.
         if let Some((who, dir)) = title.split_once(':')
             && who.contains('@')
             && !who.contains(' ')

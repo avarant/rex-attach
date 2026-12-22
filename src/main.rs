@@ -40,8 +40,8 @@ a Tailscale device name (rex-mac), a full name, or https://host.
 Prefix Ctrl-b, then: d detach, s sessions, w tabs, n/p next/previous tab, c new tab,
 Ctrl-b send Ctrl-b
 
---tree prints every session with its tabs and panes as JSON, for programs such as the
-Konsole Rex sidebar, and exits.";
+--tree prints every session with its tabs and panes as JSON, for programs such as a
+sidebar or script, and exits.";
 
 enum Outcome {
     Detach,
@@ -160,7 +160,7 @@ async fn attach(
                 };
             }
             _ = winch.recv() => claim_and_resize(ctl, target).await?,
-            // Another program (the Konsole sidebar) asked to show something else.
+            // Another program (a sidebar, a script) asked to show something else.
             Some(switch) = remote.switches.recv() => {
                 // Ignore a session that doesn't exist (any more) rather than exit over it.
                 if switch.session_id != target.session_id
