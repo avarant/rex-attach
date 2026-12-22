@@ -73,8 +73,8 @@ Tip: `alias ra=rex-attach`.
 
 ## Scripting
 
-Other programs can list what's there and drive a running rex-attach (a
-[Konsole sidebar](https://github.com/avarant/konsole-rex-sidebar) uses both):
+Other programs, such as a terminal sidebar or a script, can list what's there and drive a
+running rex-attach:
 
 - `rex-attach --tree` prints every session with its tabs and panes as JSON, named the way a
   person would (a pane's title or folder).
