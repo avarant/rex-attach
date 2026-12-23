@@ -1,6 +1,6 @@
 [package]
 name = "rex-attach"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "A tiny tmux-like terminal client for Rex: attach, switch sessions and tabs, detach"
 license = "MIT"
