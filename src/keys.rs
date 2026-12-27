@@ -69,15 +69,33 @@ pub fn classify(key: &[u8]) -> Key {
         }
         // modifyOtherKeys: CSI 27 ; mods ; code ~
         b'~' if field(0, 0, 0) == 27 => (field(2, 0, 0), field(1, 0, 1)),
+        // kitty: CSI 1 ; mods[:event] A, sent for arrows when a modifier or lock is on
+        b'A' | b'B' if field(0, 0, 0) == 1 => {
+            if field(1, 1, 1) == 3 {
+                return Key::Release;
+            }
+            return match (last, without_locks(field(1, 0, 1))) {
+                (b'A', 1) => Key::Up,
+                (b'B', 1) => Key::Down,
+                _ => Key::Other,
+            };
+        }
         _ => return Key::Other,
     };
-    match (code, mods) {
+    match (code, without_locks(mods)) {
         (98, 5) => Key::Prefix,
         (27, 1) => Key::Escape,
         (13, 1) => Key::Char(b'\r'),
         (c, 1) if c < 128 && (c as u8).is_ascii_graphic() => Key::Char(c as u8),
         _ => Key::Other,
     }
+}
+
+/// Drops Caps Lock (64) and Num Lock (128) from a modifier field, which is 1 plus the modifier
+/// bits. The kitty protocol reports them like held modifiers, so with Num Lock on Ctrl-b is
+/// `ESC[98;133u`.
+fn without_locks(mods: u32) -> u32 {
+    (mods.saturating_sub(1) & !(64 | 128)) + 1
 }
 
 #[cfg(test)]
@@ -100,6 +118,21 @@ mod tests {
         assert_eq!(classify(b"\x1b[27u"), Key::Escape);
         assert_eq!(classify(b"\x1b"), Key::Escape);
         assert_eq!(classify(b"\x1b[100;5u"), Key::Other); // Ctrl-d is not d
+    }
+
+    #[test]
+    fn lock_keys_are_ignored() {
+        for key in [&b"\x1b[98;133u"[..], b"\x1b[98;69u", b"\x1b[98;197u", b"\x1b[98;133:1u"] {
+            assert_eq!(classify(key), Key::Prefix, "{key:?}");
+        }
+        assert_eq!(classify(b"\x1b[98;133:3u"), Key::Release);
+        assert_eq!(classify(b"\x1b[119;129u"), Key::Char(b'w'));
+        assert_eq!(classify(b"\x1b[27;129u"), Key::Escape);
+        assert_eq!(classify(b"\x1b[1;129A"), Key::Up);
+        assert_eq!(classify(b"\x1b[1;129B"), Key::Down);
+        assert_eq!(classify(b"\x1b[1;129:3B"), Key::Release);
+        assert_eq!(classify(b"\x1b[1;133A"), Key::Other); // Ctrl-Up is not Up
+        assert_eq!(classify(b"\x1b[98;134u"), Key::Other); // Ctrl-Shift-b is not Ctrl-b
     }
 
     #[test]
